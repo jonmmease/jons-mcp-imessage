@@ -26,20 +26,22 @@ logger = logging.getLogger(__name__)
 
 
 def iso_to_coredata(date_str: str) -> int:
-    """Convert ISO8601 date string to CoreData timestamp.
+    """Convert ISO8601 date string to CoreData timestamp in nanoseconds.
 
     Args:
         date_str: ISO8601 formatted date string (e.g., "2024-01-15T18:30:00Z")
 
     Returns:
-        CoreData timestamp (seconds since 2001-01-01)
+        CoreData timestamp in nanoseconds since 2001-01-01
+        (iMessage stores dates as nanoseconds, not seconds)
 
     Raises:
         ValueError: If date_str is not a valid ISO8601 format
     """
     # Handle timezone suffix
     dt = datetime.fromisoformat(date_str.replace("Z", "+00:00"))
-    return datetime_to_coredata(dt)
+    # datetime_to_coredata returns seconds, but iMessage stores nanoseconds
+    return datetime_to_coredata(dt) * 1_000_000_000
 
 
 def coredata_to_iso(timestamp: int) -> str:
@@ -218,11 +220,9 @@ async def get_recent_messages(
 
         if after_date:
             try:
-                dt = datetime.fromisoformat(after_date.replace("Z", "+00:00"))
-                coredata_ts = datetime_to_coredata(dt)
-                # Handle both seconds and nanoseconds
-                date_filter = "WHERE m.date > ? OR m.date > ?"
-                params.extend([coredata_ts, coredata_ts * 1_000_000_000])
+                coredata_ns = iso_to_coredata(after_date)
+                date_filter = "WHERE m.date > ?"
+                params.append(coredata_ns)
             except ValueError:
                 pass
 
@@ -406,8 +406,8 @@ async def search_messages(
                             if stats.messages_synced > 0:
                                 try:
                                     logger.info(f"Generating embeddings for {stats.messages_synced} new messages")
-                                    embed_result = generate_pending_embeddings(batch_size=100)
-                                    logger.info(f"Generated {embed_result['generated']} embeddings")
+                                    embed_result = generate_pending_embeddings(index_conn, batch_size=100)
+                                    logger.info(f"Generated {embed_result['embedded']} embeddings")
                                 except Exception as embed_err:
                                     logger.warning(f"Embedding generation failed (search will use keyword only): {embed_err}")
                         except Exception as e:
