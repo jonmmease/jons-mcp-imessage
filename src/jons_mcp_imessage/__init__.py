@@ -1,6 +1,7 @@
 """My iMessage MCP server."""
 
 from .exceptions import (
+    ContactsPermissionError,
     EmbeddingError,
     SearchIndexError,
     SyncError,
@@ -15,7 +16,8 @@ __all__ = [
     "main",
     "mcp",
     "hello_world",
-    # Search exceptions
+    # Exceptions
+    "ContactsPermissionError",
     "EmbeddingError",
     "SearchIndexError",
     "SyncError",

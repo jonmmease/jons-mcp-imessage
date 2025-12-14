@@ -14,6 +14,7 @@ from ..db import (
     normalize_handle,
     parse_message_text,
 )
+from ..db.contacts import get_contact_cache
 from ..db.queries import format_datetime_iso
 from ..exceptions import DatabaseLockedError
 from ..search.embeddings import generate_pending_embeddings
@@ -23,6 +24,49 @@ from ..search.sync import fast_sync_check, sync_new_messages
 from ..search.vector import VectorResult, get_query_embedding, vector_search
 
 logger = logging.getLogger(__name__)
+
+
+async def enrich_message(msg: dict) -> dict:
+    """Add contact_name field to a message dict.
+
+    Args:
+        msg: Message dictionary with at least 'sender' and 'is_from_me' fields
+
+    Returns:
+        Message dictionary with contact_name field added
+    """
+    cache = get_contact_cache()
+    sender = msg.get("sender")
+    if sender and sender != "me":
+        msg["contact_name"] = await cache.resolve_name(sender)
+    else:
+        msg["contact_name"] = None
+    return msg
+
+
+async def enrich_messages_batch(msgs: list[dict]) -> list[dict]:
+    """Efficiently enrich multiple messages with contact names.
+
+    Args:
+        msgs: List of message dictionaries
+
+    Returns:
+        List of message dictionaries with contact_name fields added
+    """
+    cache = get_contact_cache()
+    # Collect unique senders (filter out None and "me")
+    senders: set[str] = set()
+    for m in msgs:
+        sender = m.get("sender")
+        if sender and sender != "me":
+            senders.add(sender)
+    # Batch resolve
+    names = await cache.resolve_names_batch(list(senders))
+    # Apply to messages
+    for msg in msgs:
+        sender = msg.get("sender")
+        msg["contact_name"] = names.get(sender) if sender and sender != "me" else None
+    return msgs
 
 
 def iso_to_coredata(date_str: str) -> int:
@@ -77,7 +121,7 @@ def generate_imessage_link(sender: str, is_group: bool) -> str:
     return f"imessage://{sender}"
 
 
-def get_messages_by_rowids(rowids: list[int]) -> dict[int, dict[str, Any]]:
+async def get_messages_by_rowids(rowids: list[int]) -> dict[int, dict[str, Any]]:
     """Fetch message details from message_index for given rowids.
 
     Args:
@@ -124,7 +168,12 @@ def get_messages_by_rowids(rowids: list[int]) -> dict[int, dict[str, Any]]:
                 "chat_identifier": row["chat_identifier"],
             }
 
-        return messages
+    # Enrich with contact names
+    messages_list = list(messages.values())
+    enriched_list = await enrich_messages_batch(messages_list)
+
+    # Rebuild dictionary with enriched messages
+    return {msg["rowid"]: msg for msg in enriched_list}
 
 
 def get_index_status() -> dict[str, Any]:
@@ -285,6 +334,9 @@ async def get_recent_messages(
 
         has_more = len(rows) > limit
 
+    # Enrich messages with contact names
+    messages = await enrich_messages_batch(messages)
+
     return {
         "messages": messages,
         "pagination": {
@@ -425,6 +477,9 @@ async def get_message_context(
     # Add messages after
     for row in after_rows:
         messages.append(row_to_message(row, is_target=False))
+
+    # Enrich messages with contact names
+    messages = await enrich_messages_batch(messages)
 
     return {
         "messages": messages,
@@ -717,7 +772,7 @@ async def search_messages(
 
     # Step 8: Fetch message details
     try:
-        message_details = get_messages_by_rowids(paginated_rowids)
+        message_details = await get_messages_by_rowids(paginated_rowids)
     except Exception as e:
         logger.error(f"Failed to fetch message details: {e}")
         errors.append(f"Failed to fetch message details: {e}")

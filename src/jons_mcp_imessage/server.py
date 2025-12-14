@@ -13,6 +13,7 @@ from .tools import (
     hello_world,
     check_permissions,
     search_contacts,
+    lookup_contact,
     list_conversations,
     get_conversation_messages,
     get_recent_messages,
@@ -110,6 +111,7 @@ send_message(recipient="+15551234567", message="Hello!")
 mcp.tool(hello_world)
 mcp.tool(check_permissions)
 mcp.tool(search_contacts)
+mcp.tool(lookup_contact)
 mcp.tool(list_conversations)
 mcp.tool(get_conversation_messages)
 mcp.tool(get_recent_messages)

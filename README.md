@@ -44,6 +44,31 @@ To send messages via AppleScript, the application needs permission to control Me
 2. Find your application (Terminal, Claude Desktop, etc.)
 3. Ensure **Messages** is checked
 
+### Contacts Permission (Optional - For Contact Name Enrichment)
+
+The server can enrich message responses with contact names from your Contacts app. This is **optional** - all features work without it, but you'll see phone numbers/emails instead of names.
+
+**To enable contact name enrichment:**
+
+1. Open **System Settings** (or System Preferences on older macOS)
+2. Navigate to **Privacy & Security** → **Contacts**
+3. Click the lock icon and authenticate if needed
+4. Click the **+** button
+5. Add the appropriate application:
+   - **If using Claude Desktop**: Add `Claude.app` (usually in /Applications)
+   - **If running from terminal**: Add your terminal app (e.g., `Terminal.app`, `iTerm.app`)
+6. Restart the application after granting access
+
+**What you get with Contacts permission:**
+- Message responses include `contact_name` field (e.g., "John Smith" instead of just "+15551234567")
+- Conversation responses include `participant_names` field
+- `lookup_contact` tool becomes available for explicit contact lookups
+
+**Without Contacts permission:**
+- Contact name fields will be `null`
+- `lookup_contact` returns an error message
+- All other functionality works normally (graceful degradation)
+
 ## Installation
 
 ```bash
@@ -159,7 +184,8 @@ Tools available:
 | `get_recent_messages` | Get recent messages across all conversations |
 | `get_message_context` | Get messages before/after a specific message in the same thread |
 | `search_messages` | Search messages by text content with optional filters |
-| `search_contacts` | Search for contacts by phone number or email |
+| `search_contacts` | Search for contacts/handles by phone number or email in iMessage database |
+| `lookup_contact` | Look up contact name from Contacts app by phone/email (requires Contacts permission) |
 
 ### Sending Messages
 
@@ -243,12 +269,21 @@ send_message(recipient="+15551234567", message="Hello!")
 
 ## Privacy Considerations
 
-This server accesses your local iMessage database. Be aware that:
+This server accesses your local iMessage database and optionally your Contacts database. Be aware that:
 
 - **All message history is accessible**: The server can read all messages stored locally
 - **Contact information is exposed**: Phone numbers and email addresses are visible
 - **Attachments are referenced**: File paths to attachments (photos, videos) are included
 - **No cloud access**: Only locally-stored messages are accessible (not messages only on iCloud)
+
+### Contact Name Privacy
+
+If you grant Contacts permission:
+
+- **Contact names come from YOUR Contacts app**: The server reads your personal contact list to enrich message responses
+- **Names are NOT stored**: Contact names are resolved at query time and are NOT stored in any database or search index
+- **Names are cached in-memory only**: The server loads all contacts into memory on first use, cache is cleared on restart
+- **All Contacts databases are read**: Includes main Contacts DB plus any per-source databases (iCloud, CardDAV, etc.)
 
 Use appropriate caution when granting AI assistants access to this server.
 

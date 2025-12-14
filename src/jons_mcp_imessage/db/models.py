@@ -40,6 +40,7 @@ class Message(BaseModel):
     service: str = Field(description="Service type: 'iMessage' or 'SMS'")
     handle_id: Optional[str] = Field(default=None, description="Sender phone/email")
     chat_id: Optional[int] = Field(default=None, description="Associated chat row ID")
+    contact_name: Optional[str] = Field(default=None, description="Contact display name")
     attachments: list[Attachment] = Field(
         default_factory=list, description="Media attachments"
     )

@@ -1,9 +1,9 @@
 """Contact/handle search tools for iMessage."""
 
-from typing import Optional
 
-from ..db import get_connection, normalize_handle
 from ..constants import DEFAULT_PAGINATION_LIMIT
+from ..db import get_connection, normalize_handle
+from ..db.contacts import get_contact_cache
 
 
 async def search_contacts(
@@ -71,3 +71,33 @@ async def search_contacts(
         "total": total,
         "query": normalized,
     }
+
+
+async def lookup_contact(phone_or_email: str) -> dict | None:
+    """Look up a contact by phone number or email address.
+
+    Returns contact information if found in your Contacts, or None if not found.
+    This tool explicitly resolves contacts from the macOS Contacts app.
+
+    Args:
+        phone_or_email: The phone number or email address to look up.
+
+    Returns:
+        Dictionary containing:
+        - name: Contact's display name if found
+        - matched_handle: The input phone/email that was matched
+        - error: Error message if Contacts access is not available
+        Or None if the contact is not found.
+    """
+    cache = get_contact_cache()
+    if not cache.is_available:
+        return {
+            "error": "Contacts access not available. Grant Contacts permission "
+            "to Terminal.app or Claude Desktop.app in System Settings > "
+            "Privacy & Security > Contacts."
+        }
+
+    name = await cache.resolve_name(phone_or_email)
+    if name:
+        return {"name": name, "matched_handle": phone_or_email}
+    return None

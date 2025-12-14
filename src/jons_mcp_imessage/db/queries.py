@@ -2,12 +2,11 @@
 
 import re
 from datetime import datetime, timezone
-from typing import Optional
 
 from ..constants import COREDATA_EPOCH
 
 
-def coredata_to_datetime(timestamp: Optional[int]) -> Optional[datetime]:
+def coredata_to_datetime(timestamp: int | None) -> datetime | None:
     """Convert CoreData timestamp to Python datetime.
 
     CoreData uses seconds (or nanoseconds) since 2001-01-01 00:00:00 UTC.
@@ -81,7 +80,46 @@ def normalize_handle(handle: str) -> str:
     return digits
 
 
-def format_datetime_iso(dt: Optional[datetime]) -> Optional[str]:
+def normalize_for_contact_matching(handle: str, region: str = "US") -> str:
+    """Normalize a phone number or email for contact matching.
+
+    For phone numbers: attempts E.164 format via phonenumbers library,
+    falls back to digits-only if parsing fails.
+    For emails: lowercase.
+
+    Args:
+        handle: Phone number or email address
+        region: Default region for phone number parsing (default: "US")
+
+    Returns:
+        Normalized handle string in E.164 format for phones, lowercase for emails
+    """
+    handle = handle.strip()
+
+    # Check if it looks like an email
+    if "@" in handle:
+        return handle.lower()
+
+    # Phone number normalization using phonenumbers library
+    try:
+        import phonenumbers
+
+        parsed = phonenumbers.parse(handle, region)
+        if phonenumbers.is_valid_number(parsed):
+            return phonenumbers.format_number(
+                parsed, phonenumbers.PhoneNumberFormat.E164
+            )
+    except Exception:
+        # Fall through to fallback normalization
+        pass
+
+    # Fallback: strip to digits, preserve leading +
+    has_plus = handle.startswith("+")
+    digits = re.sub(r"\D", "", handle)
+    return f"+{digits}" if has_plus else digits
+
+
+def format_datetime_iso(dt: datetime | None) -> str | None:
     """Format datetime as ISO8601 string.
 
     Args:

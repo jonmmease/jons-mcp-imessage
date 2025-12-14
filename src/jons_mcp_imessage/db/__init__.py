@@ -1,6 +1,16 @@
 """Database module for iMessage chat.db access."""
 
 from .connection import get_connection, check_database_access
+from .contacts import (
+    discover_contacts_databases,
+    get_contacts_connection,
+    check_contacts_access,
+    CONTACTS_ACCESS_AVAILABLE,
+    ContactInfo,
+    ContactResolver,
+    ContactCache,
+    get_contact_cache,
+)
 from .models import Message, Chat, Handle, Attachment, Conversation
 from .parser import parse_message_text
 from .queries import (
@@ -24,6 +34,15 @@ __all__ = [
     # Connection
     "get_connection",
     "check_database_access",
+    # Contacts
+    "discover_contacts_databases",
+    "get_contacts_connection",
+    "check_contacts_access",
+    "CONTACTS_ACCESS_AVAILABLE",
+    "ContactInfo",
+    "ContactResolver",
+    "ContactCache",
+    "get_contact_cache",
     # Models
     "Message",
     "Chat",

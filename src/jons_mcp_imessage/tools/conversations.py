@@ -8,6 +8,7 @@ from ..db import (
     coredata_to_datetime,
     normalize_handle,
 )
+from ..db.contacts import get_contact_cache
 from ..db.queries import format_datetime_iso, parse_chat_guid
 from ..constants import DEFAULT_PAGINATION_LIMIT, DEFAULT_MESSAGE_LIMIT
 from ..utils import apply_pagination, ensure_file_uri
@@ -21,6 +22,7 @@ async def list_conversations(
 
     Returns conversations sorted by most recent message, including:
     - Participant information
+    - Contact names for participants
     - Message count
     - Last message preview
     - Whether it's a group chat
@@ -117,6 +119,25 @@ async def list_conversations(
 
         has_more = len(rows) > limit
 
+    # Enrich conversations with contact names
+    cache = get_contact_cache()
+    for conv in conversations:
+        if not conv.get("is_group"):
+            # For 1-on-1 chats, resolve the chat identifier
+            chat_identifier = conv.get("chat_identifier")
+            if chat_identifier:
+                conv["contact_name"] = await cache.resolve_name(chat_identifier)
+            else:
+                conv["contact_name"] = None
+        else:
+            # For group chats, resolve all participant handles
+            participants = conv.get("participants", [])
+            if participants:
+                names = await cache.resolve_names_batch(participants)
+                conv["participant_names"] = [names.get(p) for p in participants]
+            else:
+                conv["participant_names"] = []
+
     return {
         "conversations": conversations,
         "pagination": {
@@ -139,6 +160,7 @@ async def get_conversation_messages(
 
     You can specify the conversation by either chat_id or contact identifier.
     If contact is provided, it will be normalized and used to find the chat.
+    Messages are enriched with contact names for senders.
 
     Args:
         chat_id: Database row ID of the chat (from list_conversations)
@@ -280,6 +302,24 @@ async def get_conversation_messages(
         total = count_cursor.fetchone()[0]
 
         has_more = len(rows) > limit
+
+    # Enrich messages with contact names
+    cache = get_contact_cache()
+    # Collect all unique sender handles (excluding "me")
+    sender_handles = list(set(msg["sender"] for msg in messages if msg["sender"] != "me"))
+    # Batch resolve all sender names
+    if sender_handles:
+        sender_names = await cache.resolve_names_batch(sender_handles)
+        # Add contact_name field to each message
+        for msg in messages:
+            if msg["sender"] == "me":
+                msg["contact_name"] = None
+            else:
+                msg["contact_name"] = sender_names.get(msg["sender"])
+    else:
+        # All messages are from "me", just set contact_name to None
+        for msg in messages:
+            msg["contact_name"] = None
 
     return {
         "chat": {

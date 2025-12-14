@@ -48,10 +48,19 @@ class DatabaseLockedError(ServerError):
     This is typically a transient condition that resolves quickly.
     """
 
-    def __init__(
-        self, message: str = "Database is locked by another process"
-    ) -> None:
+    def __init__(self, message: str = "Database is locked by another process") -> None:
         super().__init__(message, is_retryable=True)
+
+
+class ContactsPermissionError(ServerError):
+    """Raised when access to Contacts database is denied.
+
+    The application needs appropriate permissions to read the Contacts database.
+    This is distinct from Full Disk Access and requires Contacts access permission.
+    """
+
+    def __init__(self, message: str = "Contacts access not granted") -> None:
+        super().__init__(message, is_retryable=False)
 
 
 class AppleScriptError(ServerError):
@@ -67,9 +76,7 @@ class MessagesNotRunningError(AppleScriptError):
     AppleScript requires Messages.app to be open to send messages.
     """
 
-    def __init__(
-        self, message: str = "Messages.app is not running"
-    ) -> None:
+    def __init__(self, message: str = "Messages.app is not running") -> None:
         super().__init__(message, is_retryable=True)
 
 
@@ -106,9 +113,7 @@ class EmbeddingError(SearchIndexError):
     - Invalid API key is provided
     """
 
-    def __init__(
-        self, message: str, is_retryable: bool = True
-    ) -> None:
+    def __init__(self, message: str, is_retryable: bool = True) -> None:
         super().__init__(message, is_retryable=is_retryable)
 
 
@@ -121,7 +126,5 @@ class SyncError(SearchIndexError):
     - Sync metadata updates fail
     """
 
-    def __init__(
-        self, message: str, is_retryable: bool = True
-    ) -> None:
+    def __init__(self, message: str, is_retryable: bool = True) -> None:
         super().__init__(message, is_retryable=is_retryable)
