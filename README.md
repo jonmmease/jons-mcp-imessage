@@ -157,6 +157,7 @@ Tools available:
 | `list_conversations` | List all conversations with metadata (participants, last message, etc.) |
 | `get_conversation_messages` | Get messages from a specific conversation by contact or chat_id |
 | `get_recent_messages` | Get recent messages across all conversations |
+| `get_message_context` | Get messages before/after a specific message in the same thread |
 | `search_messages` | Search messages by text content with optional filters |
 | `search_contacts` | Search for contacts by phone number or email |
 
@@ -195,6 +196,9 @@ get_conversation_messages(contact="+15551234567", limit=20)
 
 # Search for messages containing specific text
 search_messages(query="dinner plans", sender="+15551234567")
+
+# Get context around a specific message (5 messages before and after)
+get_message_context(rowid=12345, before=5, after=5)
 
 # Send a message (to existing conversation only)
 send_message(recipient="+15551234567", message="Hello!")

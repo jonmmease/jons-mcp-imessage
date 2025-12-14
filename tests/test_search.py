@@ -966,3 +966,137 @@ class TestHybridSearchIntegration:
         # This would require mocking the actual FTS5 and vector search
         # with filter support - left as a placeholder for future expansion
         pass
+
+
+class TestGetMessageContext:
+    """Tests for the get_message_context function."""
+
+    @pytest.fixture
+    def populated_index(self, tmp_path):
+        """Create a search index with test messages for context queries."""
+        db_path = tmp_path / "test_index.db"
+
+        with get_search_index_connection(str(db_path)) as conn:
+            # Insert test messages in a single chat, in chronological order
+            # Use dates spaced 1 hour apart
+            base_date = 700000000  # Arbitrary CoreData timestamp
+            messages = [
+                (100, "First message", "+1234567890", 1, "chat1", 0, 0, "iMessage", base_date),
+                (101, "Second message", "+1234567890", 1, "chat1", 0, 1, "iMessage", base_date + 3600),
+                (102, "Third message - TARGET", "+1234567890", 1, "chat1", 0, 0, "iMessage", base_date + 7200),
+                (103, "Fourth message", "+1234567890", 1, "chat1", 0, 1, "iMessage", base_date + 10800),
+                (104, "Fifth message", "+1234567890", 1, "chat1", 0, 0, "iMessage", base_date + 14400),
+            ]
+
+            for rowid, text, sender, chat_id, chat_identifier, is_group, is_from_me, service, date in messages:
+                conn.execute(
+                    """
+                    INSERT INTO message_index
+                    (rowid, text, sender, chat_id, chat_identifier, is_group, is_from_me, service, date_coredata)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (rowid, text, sender, chat_id, chat_identifier, is_group, is_from_me, service, date),
+                )
+            conn.commit()
+
+        return str(db_path)
+
+    @pytest.mark.asyncio
+    async def test_get_context_basic(self, populated_index):
+        """Test basic context retrieval around a message."""
+        from jons_mcp_imessage.tools.messages import get_message_context
+
+        # Mock the get_search_index_connection to use our test DB
+        with patch(
+            "jons_mcp_imessage.tools.messages.get_search_index_connection"
+        ) as mock_conn:
+            mock_conn.return_value.__enter__ = lambda s: sqlite3.connect(
+                populated_index, check_same_thread=False
+            )
+            mock_conn.return_value.__exit__ = lambda s, *args: None
+
+            # Create actual connection for the mock
+            conn = sqlite3.connect(populated_index)
+            conn.row_factory = sqlite3.Row
+            mock_conn.return_value.__enter__ = lambda s: conn
+
+            result = await get_message_context(rowid=102, before=2, after=2)
+
+        assert "error" not in result
+        assert len(result["messages"]) == 5  # 2 before + target + 2 after
+        assert result["target_index"] == 2  # Target is at index 2 (0-indexed)
+        assert result["chat_id"] == 1
+        assert result["before_count"] == 2
+        assert result["after_count"] == 2
+
+        # Verify the target message is marked
+        assert result["messages"][2]["is_target"] is True
+        assert "TARGET" in result["messages"][2]["text"]
+
+        # Verify chronological order
+        assert result["messages"][0]["rowid"] == 100
+        assert result["messages"][1]["rowid"] == 101
+        assert result["messages"][2]["rowid"] == 102
+        assert result["messages"][3]["rowid"] == 103
+        assert result["messages"][4]["rowid"] == 104
+
+    @pytest.mark.asyncio
+    async def test_get_context_message_not_found(self, populated_index):
+        """Test error handling when message doesn't exist."""
+        from jons_mcp_imessage.tools.messages import get_message_context
+
+        with patch(
+            "jons_mcp_imessage.tools.messages.get_search_index_connection"
+        ) as mock_conn:
+            conn = sqlite3.connect(populated_index)
+            conn.row_factory = sqlite3.Row
+            mock_conn.return_value.__enter__ = lambda s: conn
+            mock_conn.return_value.__exit__ = lambda s, *args: None
+
+            result = await get_message_context(rowid=9999, before=5, after=5)
+
+        assert "error" in result
+        assert result["messages"] == []
+        assert result["target_index"] is None
+
+    @pytest.mark.asyncio
+    async def test_get_context_at_start_of_chat(self, populated_index):
+        """Test context when target is first message (no messages before)."""
+        from jons_mcp_imessage.tools.messages import get_message_context
+
+        with patch(
+            "jons_mcp_imessage.tools.messages.get_search_index_connection"
+        ) as mock_conn:
+            conn = sqlite3.connect(populated_index)
+            conn.row_factory = sqlite3.Row
+            mock_conn.return_value.__enter__ = lambda s: conn
+            mock_conn.return_value.__exit__ = lambda s, *args: None
+
+            result = await get_message_context(rowid=100, before=5, after=2)
+
+        assert "error" not in result
+        assert result["before_count"] == 0  # No messages before first
+        assert result["after_count"] == 2
+        assert result["target_index"] == 0  # Target is first in list
+        assert len(result["messages"]) == 3  # target + 2 after
+
+    @pytest.mark.asyncio
+    async def test_get_context_at_end_of_chat(self, populated_index):
+        """Test context when target is last message (no messages after)."""
+        from jons_mcp_imessage.tools.messages import get_message_context
+
+        with patch(
+            "jons_mcp_imessage.tools.messages.get_search_index_connection"
+        ) as mock_conn:
+            conn = sqlite3.connect(populated_index)
+            conn.row_factory = sqlite3.Row
+            mock_conn.return_value.__enter__ = lambda s: conn
+            mock_conn.return_value.__exit__ = lambda s, *args: None
+
+            result = await get_message_context(rowid=104, before=2, after=5)
+
+        assert "error" not in result
+        assert result["before_count"] == 2
+        assert result["after_count"] == 0  # No messages after last
+        assert result["target_index"] == 2  # After 2 before messages
+        assert len(result["messages"]) == 3  # 2 before + target

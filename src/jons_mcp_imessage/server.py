@@ -16,6 +16,7 @@ from .tools import (
     list_conversations,
     get_conversation_messages,
     get_recent_messages,
+    get_message_context,
     search_messages,
     send_message,
     search_index_status,
@@ -61,6 +62,7 @@ Use `check_permissions` to diagnose permission issues.
 | `list_conversations` | List all conversations with metadata |
 | `get_conversation_messages` | Get messages from a specific conversation |
 | `get_recent_messages` | Get recent messages across all conversations |
+| `get_message_context` | Get messages before/after a specific message in the same thread |
 | `search_messages` | Search messages by text with optional filters |
 | `search_contacts` | Search for contacts by phone/email |
 
@@ -111,6 +113,7 @@ mcp.tool(search_contacts)
 mcp.tool(list_conversations)
 mcp.tool(get_conversation_messages)
 mcp.tool(get_recent_messages)
+mcp.tool(get_message_context)
 mcp.tool(search_messages)
 mcp.tool(send_message)
 mcp.tool(search_index_status)

@@ -297,6 +297,146 @@ async def get_recent_messages(
     }
 
 
+async def get_message_context(
+    rowid: int,
+    before: int = 5,
+    after: int = 5,
+) -> dict:
+    """Get messages surrounding a specific message in the same conversation.
+
+    Use this to get context around a message found via search. Returns messages
+    from the same chat/thread, ordered chronologically, with the target message
+    marked.
+
+    Args:
+        rowid: The rowid of the message to get context for
+        before: Number of messages to fetch before the target (default: 5)
+        after: Number of messages to fetch after the target (default: 5)
+
+    Returns:
+        Dictionary with:
+        - messages: List of messages in chronological order
+        - target_index: Index of the target message in the list
+        - chat_id: The chat ID for the conversation
+        - chat_identifier: The chat identifier (phone/email/group)
+    """
+    # First, look up the target message from the search index
+    with get_search_index_connection() as conn:
+        cursor = conn.execute(
+            """
+            SELECT
+                rowid,
+                text,
+                sender,
+                chat_id,
+                chat_identifier,
+                is_group,
+                is_from_me,
+                service,
+                date_coredata
+            FROM message_index
+            WHERE rowid = ?
+            """,
+            (rowid,),
+        )
+        target_row = cursor.fetchone()
+
+        if target_row is None:
+            return {
+                "error": f"Message with rowid {rowid} not found in index",
+                "messages": [],
+                "target_index": None,
+                "chat_id": None,
+                "chat_identifier": None,
+            }
+
+        chat_id = target_row["chat_id"]
+        target_date = target_row["date_coredata"]
+        chat_identifier = target_row["chat_identifier"]
+
+        # Fetch messages before the target (older messages)
+        before_cursor = conn.execute(
+            """
+            SELECT
+                rowid,
+                text,
+                sender,
+                chat_id,
+                chat_identifier,
+                is_group,
+                is_from_me,
+                service,
+                date_coredata
+            FROM message_index
+            WHERE chat_id = ? AND date_coredata < ?
+            ORDER BY date_coredata DESC
+            LIMIT ?
+            """,
+            (chat_id, target_date, before),
+        )
+        before_rows = list(before_cursor.fetchall())
+        # Reverse to get chronological order (oldest first)
+        before_rows.reverse()
+
+        # Fetch messages after the target (newer messages)
+        after_cursor = conn.execute(
+            """
+            SELECT
+                rowid,
+                text,
+                sender,
+                chat_id,
+                chat_identifier,
+                is_group,
+                is_from_me,
+                service,
+                date_coredata
+            FROM message_index
+            WHERE chat_id = ? AND date_coredata > ?
+            ORDER BY date_coredata ASC
+            LIMIT ?
+            """,
+            (chat_id, target_date, after),
+        )
+        after_rows = list(after_cursor.fetchall())
+
+    # Build the messages list
+    def row_to_message(row, is_target: bool = False) -> dict:
+        return {
+            "rowid": row["rowid"],
+            "text": row["text"] or "",
+            "sender": row["sender"] if not row["is_from_me"] else "me",
+            "is_from_me": bool(row["is_from_me"]),
+            "date": coredata_to_iso(row["date_coredata"]),
+            "service": row["service"],
+            "is_target": is_target,
+        }
+
+    messages = []
+
+    # Add messages before
+    for row in before_rows:
+        messages.append(row_to_message(row, is_target=False))
+
+    # Add target message
+    target_index = len(messages)
+    messages.append(row_to_message(target_row, is_target=True))
+
+    # Add messages after
+    for row in after_rows:
+        messages.append(row_to_message(row, is_target=False))
+
+    return {
+        "messages": messages,
+        "target_index": target_index,
+        "chat_id": chat_id,
+        "chat_identifier": chat_identifier,
+        "is_group": bool(target_row["is_group"]),
+        "before_count": len(before_rows),
+        "after_count": len(after_rows),
+    }
+
+
 async def search_messages(
     query: str,
     sender: str | None = None,
